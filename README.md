@@ -29,7 +29,7 @@ Every metric below was captured from an **actual live Nym Mainnet execution** us
 | **Warm Steady-State BSC Mainnet `eth_blockNumber` (`p50`)** | Clearnet `238.7 ms` vs. Nym Mixnet **`1,353.8 ms`** (live head `0x86de49f`) |
 | **Warm Steady-State BEP-20 USDT `eth_call` (`p50`)** | Clearnet `223.9 ms` vs. Nym Mixnet **`1,664.6 ms`** (decoded `USDT`, `18` decimals, `9,184,991,531` supply) |
 | **Multi-Chain BNB Stack Verified Live Over Nym** | **BSC Mainnet (`56`)**, **BSC Testnet (`97`)**, and **opBNB Mainnet (`204`)** |
-| **Automated Pytest Suite** | **`30 / 30` PASSED** (EIP-155 official vector, Keccak-256, BEP-20 ABI, DNS-leak block, fail-closed transport, live proof schema) |
+| **Automated Pytest Suite** | **`45 / 45` PASSED** (EIP-155 official vector, Keccak-256, BEP-20 ABI, DNS-leak block, redirect/SSRF/CSRF/XSS guards, fail-closed transport, live proof schema) |
 
 ---
 
@@ -62,7 +62,7 @@ bnb_nym/
 │   └── live_routing_benchmark.json  # Raw real live Nym Mainnet benchmark & directory proof
 ├── web/ & docs/                  # Self-hosted CSP-enforced GitHub Pages Privacy Console
 ├── tests/
-│   └── test_mixcloak.py          # 30 automated pytest security, crypto & proof verification tests
+│   └── test_mixcloak.py          # 45 automated pytest security, crypto & proof verification tests
 ├── ROUTING_REPORT.md             # Complete 4-part Nym Routing Report
 ├── ARCHITECTURE.md               # Architecture, threat model & security invariants
 └── LICENSE                       # MIT License

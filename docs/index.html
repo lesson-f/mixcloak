@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss: https://validator.nymtech.net; worker-src 'self' blob:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss: https://validator.nymtech.net; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none';" />
   <title>MixCloak — Nym Mixnet Privacy Console for BNB Chain</title>
   <style>
     :root {
@@ -272,7 +272,7 @@
         </div>
         <div class="kpi">
           <div class="kpi-label">BNB Stack &amp; Test Suite</div>
-          <div class="kpi-value">30 / 30 PASS</div>
+          <div class="kpi-value">45 / 45 PASS</div>
           <div class="kpi-sub">BSC 56 · Testnet 97 · opBNB 204 · EIP-155</div>
         </div>
       </div>
@@ -590,18 +590,34 @@ token = agent.read_bep20("USDT", holder="0x0000000000000000000000000000000000001
 
       // =========================================================================
       // 1. REAL BROWSER LEAK GUARD (Per Nym Browser Routing Spec)
-      //    Installed unconditionally at startup; catches direct fetch/XHR to
-      //    routed BNB RPC hosts before a single clearnet packet leaves.
+      //    Installed unconditionally at startup; catches direct fetch, XHR,
+      //    WebSocket (wss://), and sendBeacon to routed BNB RPC hosts before a
+      //    single clearnet packet leaves.
       // =========================================================================
       const ROUTED_HOSTS = new Set([
         'bsc-dataseed.bnbchain.org',
         'bsc-dataseed-public.bnbchain.org',
+        'bsc-dataseed.defibit.io',
+        'bsc-dataseed.ninicoin.io',
         'bsc-testnet-dataseed.bnbchain.org',
+        'bsc-testnet.bnbchain.org',
+        'bsc-prebsc-dataseed.bnbchain.org',
         'opbnb-mainnet-rpc.bnbchain.org',
+        'opbnb.publicnode.com',
         'opbnb-testnet-rpc.bnbchain.org',
+        'opbnb-testnet.publicnode.com',
       ]);
       const FAIL_CLOSED = true;
       const guardLogs = [];
+
+      function escHtml(val) {
+        return String(val ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
 
       function appendGuardLog(level, msg) {
         const ts = new Date().toISOString().slice(11, 23);
@@ -617,7 +633,8 @@ token = agent.read_bep20("USDT", holder="0x0000000000000000000000000000000000001
 
       function isRoutedUrl(urlStr) {
         try {
-          return ROUTED_HOSTS.has(new URL(urlStr, window.location.href).hostname);
+          const host = new URL(urlStr, window.location.href).hostname.toLowerCase().replace(/\.$/, '');
+          return ROUTED_HOSTS.has(host) || host === 'bnbchain.org' || host.endsWith('.bnbchain.org');
         } catch {
           return false;
         }
@@ -651,6 +668,37 @@ token = agent.read_bep20("USDT", holder="0x0000000000000000000000000000000000001
         return nativeXhrOpen.call(this, method, url, ...rest);
       };
 
+      if (typeof window.WebSocket === 'function') {
+        const NativeWebSocket = window.WebSocket;
+        window.WebSocket = function (url, protocols) {
+          const urlStr = String(url);
+          if (isRoutedUrl(urlStr)) {
+            const errMsg = `[BYPASS_GUARD][BLOCKED] Direct WebSocket to routed BNB host: ${urlStr}`;
+            console.error(errMsg);
+            appendGuardLog('err', errMsg);
+            if (FAIL_CLOSED) {
+              throw new Error(`MixCloak LeakGuard blocked direct WebSocket to ${urlStr}`);
+            }
+          }
+          return protocols !== undefined ? new NativeWebSocket(url, protocols) : new NativeWebSocket(url);
+        };
+        window.WebSocket.prototype = NativeWebSocket.prototype;
+      }
+
+      if (navigator && typeof navigator.sendBeacon === 'function') {
+        const nativeBeacon = navigator.sendBeacon.bind(navigator);
+        navigator.sendBeacon = function (url, data) {
+          const urlStr = String(url);
+          if (isRoutedUrl(urlStr)) {
+            const errMsg = `[BYPASS_GUARD][BLOCKED] Direct navigator.sendBeacon() to routed BNB host: ${urlStr}`;
+            console.error(errMsg);
+            appendGuardLog('err', errMsg);
+            if (FAIL_CLOSED) return false;
+          }
+          return nativeBeacon(url, data);
+        };
+      }
+
       // =========================================================================
       // 2. OUTBOUND FLOW CATALOG (Matches mixcloak/config.py & ROUTING_REPORT.md)
       // =========================================================================
@@ -662,7 +710,7 @@ token = agent.read_bep20("USDT", holder="0x0000000000000000000000000000000000001
         { flow_id: 'ip_echo_canary_mixnet', destination: 'https://api.ipify.org (+ fallbacks)', protocol: 'HTTPS GET', route: 'mixnet', identity: 'No (exit IP canary)', justification: 'Pre-flight source-IP check verifying mixnet exit differs from clearnet IP before RPCs.' },
         { flow_id: 'tunneled_dns', destination: 'DoH in smolmix-wasm / socks5h://', protocol: 'DoH / SOCKS5h ATYP=0x03', route: 'mixnet', identity: 'Yes (RPC hostnames)', justification: 'Remote DNS inside tunnel prevents local ISP/OS resolver metadata leaks.' },
         { flow_id: 'nym_topology_bootstrap', destination: 'https://validator.nymtech.net', protocol: 'HTTPS REST', route: 'clearnet', identity: 'No (public topology)', justification: 'Mandatory Nym bootstrap exception: required to discover mixnodes & IPR directory.' },
-        { flow_id: 'nym_entry_gateway_ws', destination: 'wss://&lt;entry-gateway&gt;:9001', protocol: 'WSS Sphinx Link', route: 'clearnet', identity: 'No destination visibility', justification: 'Mandatory Nym transport link carrying encrypted Sphinx packets (TLS ends inside WASM).' },
+        { flow_id: 'nym_entry_gateway_ws', destination: 'wss://<entry-gateway>:9001', protocol: 'WSS Sphinx Link', route: 'clearnet', identity: 'No destination visibility', justification: 'Mandatory Nym transport link carrying encrypted Sphinx packets (TLS ends inside WASM).' },
         { flow_id: 'benchmark_direct_baseline', destination: 'Echo & RPCs (audit script only)', protocol: 'HTTPS', route: 'clearnet', identity: 'No (disabled in wallet)', justification: 'Audit-only benchmark baseline disabled in wallet runtime; measures clearnet delta.' },
       ];
 
@@ -691,10 +739,10 @@ token = agent.read_bep20("USDT", holder="0x0000000000000000000000000000000000001
 
         // BEP-20 Proof Table
         document.getElementById('bep20-proof-body').innerHTML = `
-          <tr><td>Contract</td><td><code>${bep20.contract}</code></td></tr>
-          <tr><td>Network</td><td>${bep20.network}</td></tr>
-          <tr><td>Decoded Metadata</td><td><strong>${bep20.symbol}</strong> · <code>decimals=${bep20.decimals}</code></td></tr>
-          <tr><td>Live Total Supply</td><td><strong>${bep20.total_supply_formatted} ${bep20.symbol}</strong></td></tr>
+          <tr><td>Contract</td><td><code>${escHtml(bep20.contract)}</code></td></tr>
+          <tr><td>Network</td><td>${escHtml(bep20.network)}</td></tr>
+          <tr><td>Decoded Metadata</td><td><strong>${escHtml(bep20.symbol)}</strong> · <code>decimals=${escHtml(bep20.decimals)}</code></td></tr>
+          <tr><td>Live Total Supply</td><td><strong>${escHtml(bep20.total_supply_formatted)} ${escHtml(bep20.symbol)}</strong></td></tr>
           <tr><td>Routing Proof</td><td><span class="tag mixnet">100% eth_call via Nym Mixnet</span></td></tr>
         `;
 
@@ -706,12 +754,12 @@ token = agent.read_bep20("USDT", holder="0x0000000000000000000000000000000000001
             .map(
               (f) => `
               <tr>
-                <td><code>${f.flow_id}</code></td>
-                <td><code>${f.destination}</code></td>
-                <td>${f.protocol}</td>
-                <td><span class="tag ${f.route === 'mixnet' ? 'mixnet' : 'clearnet'}">${f.route.toUpperCase()}</span></td>
-                <td>${f.identity}</td>
-                <td>${f.justification}</td>
+                <td><code>${escHtml(f.flow_id)}</code></td>
+                <td><code>${escHtml(f.destination)}</code></td>
+                <td>${escHtml(f.protocol)}</td>
+                <td><span class="tag ${f.route === 'mixnet' ? 'mixnet' : 'clearnet'}">${escHtml(f.route.toUpperCase())}</span></td>
+                <td>${escHtml(f.identity)}</td>
+                <td>${escHtml(f.justification)}</td>
               </tr>`
             )
             .join('');
@@ -730,10 +778,10 @@ token = agent.read_bep20("USDT", holder="0x0000000000000000000000000000000000001
         // IP Proof
         document.getElementById('clearnet-ip-display').textContent = '203.0.113.7';
         document.getElementById('clearnet-ip-meta').innerHTML =
-          `RFC 5737 redacted · sha256:<code>${ip.clearnet_ip_sha256_prefix}</code> · Echo: <code>${ip.echo_service_url}</code> (${ip.clearnet_echo_latency_ms} ms)`;
+          `RFC 5737 redacted · sha256:<code>${escHtml(ip.clearnet_ip_sha256_prefix)}</code> · Echo: <code>${escHtml(ip.echo_service_url)}</code> (${escHtml(ip.clearnet_echo_latency_ms)} ms)`;
         document.getElementById('mixnet-ip-display').textContent = ip.mixnet_exit_ip;
         document.getElementById('mixnet-ip-meta').innerHTML =
-          `Nym Node <strong>#${dir.node_id}</strong> (<code>${dir.hostname}</code>, ${dir.location_country}) · ed25519: <code>${(dir.ed25519_identity_key || '').slice(0, 16)}…</code> · Echo: ${ip.mixnet_echo_latency_ms} ms`;
+          `Nym Node <strong>#${escHtml(dir.node_id)}</strong> (<code>${escHtml(dir.hostname)}</code>, ${escHtml(dir.location_country)}) · ed25519: <code>${escHtml((dir.ed25519_identity_key || '').slice(0, 16))}…</code> · Echo: ${escHtml(ip.mixnet_echo_latency_ms)} ms`;
 
         document.getElementById('bypass-json-pre').textContent = JSON.stringify(
           {
@@ -783,19 +831,19 @@ token = agent.read_bep20("USDT", holder="0x0000000000000000000000000000000000001
 
         flows.forEach((f, idx) => {
           const y = 38 + idx * rowH;
-          const cw = scale(f.clearnet.p50_ms);
-          const mw = scale(f.mixnet.p50_ms);
-          const m95 = scale(f.mixnet.p95_ms);
-          svg += `<text x="${leftW - 12}" y="${y + 18}" text-anchor="end" fill="#e2e8f0" font-size="12" font-family="Segoe UI, sans-serif">${f.label}</text>`;
+          const cw = scale(Number(f.clearnet.p50_ms) || 0);
+          const mw = scale(Number(f.mixnet.p50_ms) || 0);
+          const m95 = scale(Number(f.mixnet.p95_ms) || 0);
+          svg += `<text x="${leftW - 12}" y="${y + 18}" text-anchor="end" fill="#e2e8f0" font-size="12" font-family="Segoe UI, sans-serif">${escHtml(f.label)}</text>`;
           // Clearnet bar
           svg += `<rect x="${leftW}" y="${y + 2}" width="${cw}" height="12" rx="3" fill="#f0b90b"/>`;
-          svg += `<text x="${leftW + cw + 6}" y="${y + 12}" fill="#fcd34d" font-size="10.5" font-family="Consolas, monospace">${f.clearnet.p50_ms}ms</text>`;
+          svg += `<text x="${leftW + cw + 6}" y="${y + 12}" fill="#fcd34d" font-size="10.5" font-family="Consolas, monospace">${escHtml(f.clearnet.p50_ms)}ms</text>`;
           // Mixnet p50 bar
           svg += `<rect x="${leftW}" y="${y + 18}" width="${mw}" height="13" rx="3" fill="#10b981"/>`;
           // Mixnet p95 whisker
           svg += `<line x1="${leftW + mw}" y1="${y + 24.5}" x2="${leftW + m95}" y2="${y + 24.5}" stroke="#38bdf8" stroke-width="2"/>`;
           svg += `<circle cx="${leftW + m95}" cy="${y + 24.5}" r="3.2" fill="#38bdf8"/>`;
-          svg += `<text x="${leftW + m95 + 8}" y="${y + 28}" fill="#34d399" font-size="10.5" font-family="Consolas, monospace">p50 ${f.mixnet.p50_ms}ms (p95 ${f.mixnet.p95_ms})</text>`;
+          svg += `<text x="${leftW + m95 + 8}" y="${y + 28}" fill="#34d399" font-size="10.5" font-family="Consolas, monospace">p50 ${escHtml(f.mixnet.p50_ms)}ms (p95 ${escHtml(f.mixnet.p95_ms)})</text>`;
         });
         svg += `</svg>`;
         document.getElementById('latency-chart-wrap').innerHTML = svg;
@@ -805,22 +853,22 @@ token = agent.read_bep20("USDT", holder="0x0000000000000000000000000000000000001
           .map(
             (f) => `
             <tr>
-              <td>${f.label}</td>
-              <td><code>${f.chain_id}</code></td>
-              <td><strong>${f.clearnet.p50_ms}</strong> / ${f.clearnet.p95_ms}</td>
-              <td style="color:#34d399"><strong>${f.mixnet.p50_ms}</strong> / ${f.mixnet.p95_ms}</td>
-              <td>+${f.overhead_p50_ms} ms (${f.multiplier_p50_x}x)</td>
+              <td>${escHtml(f.label)}</td>
+              <td><code>${escHtml(f.chain_id)}</code></td>
+              <td><strong>${escHtml(f.clearnet.p50_ms)}</strong> / ${escHtml(f.clearnet.p95_ms)}</td>
+              <td style="color:#34d399"><strong>${escHtml(f.mixnet.p50_ms)}</strong> / ${escHtml(f.mixnet.p95_ms)}</td>
+              <td>+${escHtml(f.overhead_p50_ms)} ms (${escHtml(f.multiplier_p50_x)}x)</td>
             </tr>`
           )
           .join('');
 
         // Cold table
         const coldRows = [
-          `<tr><td><strong>Nym Tunnel Setup</strong></td><td><code>setupMixTunnel</code></td><td><strong style="color:var(--gold)">${proof.tunnel.setup_ms} ms</strong></td></tr>`,
+          `<tr><td><strong>Nym Tunnel Setup</strong></td><td><code>setupMixTunnel</code></td><td><strong style="color:var(--gold)">${escHtml(proof.tunnel.setup_ms)} ms</strong></td></tr>`,
         ];
         Object.entries(proof.tunnel.cold_first_requests || {}).forEach(([host, info]) => {
           coldRows.push(
-            `<tr><td><code>${host}</code></td><td><code>${info.method} → ${info.result}</code></td><td><strong>${info.latency_ms} ms</strong></td></tr>`
+            `<tr><td><code>${escHtml(host)}</code></td><td><code>${escHtml(info.method)} → ${escHtml(info.result)}</code></td><td><strong>${escHtml(info.latency_ms)} ms</strong></td></tr>`
           );
         });
         document.getElementById('cold-tbody').innerHTML = coldRows.join('');
@@ -894,7 +942,9 @@ token = agent.read_bep20("USDT", holder="0x0000000000000000000000000000000000001
         const padAddr = (a) => (/^[0-9a-f]{40}$/.test(a) ? a.padStart(64, '0') : '<invalid 20-byte address>');
         const padAmt = (n) => {
           try {
-            return BigInt(n).toString(16).padStart(64, '0');
+            const v = BigInt(n);
+            if (v < 0n || v >= 1n << 256n) return '<uint256 out of bounds>';
+            return v.toString(16).padStart(64, '0');
           } catch {
             return '<invalid uint256>';
           }

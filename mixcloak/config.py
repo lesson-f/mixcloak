@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass, field
-from typing import Dict, List, Literal, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -187,10 +188,14 @@ class MixCloakConfig:
     privacy_enabled: bool = True
     transport_mode: Literal["nym-bridge", "socks5h"] = "nym-bridge"
     bridge_url: str = "http://127.0.0.1:18490"
+    bridge_auth_token: Optional[str] = field(
+        default_factory=lambda: os.environ.get("MIXCLOAK_BRIDGE_TOKEN") or None
+    )
     socks5h_url: str = "socks5h://127.0.0.1:1080"
     fail_closed: bool = True
     require_https: bool = True
     enforce_canary_before_rpc: bool = True
+    install_socket_guard: bool = True
     max_concurrency: int = 3
     request_timeout_s: float = 35.0
     clearnet_baseline_ip: str | None = None
@@ -229,6 +234,8 @@ class MixCloakConfig:
             "failure_policy": "fail-closed" if self.fail_closed else "fail-open",
             "require_https": self.require_https,
             "enforce_canary_before_rpc": self.enforce_canary_before_rpc,
+            "install_socket_guard": self.install_socket_guard,
+            "bridge_auth_configured": bool(self.bridge_auth_token),
             "max_concurrency": self.max_concurrency,
             "request_timeout_s": self.request_timeout_s,
             "routed_hosts_count": len(self.routed_hosts),

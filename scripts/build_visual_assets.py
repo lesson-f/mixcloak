@@ -10,6 +10,8 @@ from __future__ import annotations
 import functools
 import http.server
 import math
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,7 +27,21 @@ from sync_web import sync_web_to_docs
 
 ASSETS_DIR = ROOT / "_submission_assets"
 DOCS_DIR = ROOT / "docs"
-EDGE_BIN = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+
+
+def _resolve_browser_bin() -> Path:
+    env_bin = os.environ.get("BROWSER_BIN") or os.environ.get("EDGE_BIN")
+    if env_bin and Path(env_bin).exists():
+        return Path(env_bin)
+    for cmd in ("msedge", "microsoft-edge", "chromium", "chromium-browser", "google-chrome"):
+        found = shutil.which(cmd)
+        if found:
+            return Path(found)
+    win_edge = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+    return win_edge
+
+
+EDGE_BIN = _resolve_browser_bin()
 
 
 def generate_logo(out_path: Path) -> None:

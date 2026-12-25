@@ -240,9 +240,9 @@ def test_transport_fails_closed_when_nym_bridge_unreachable():
     mock_session = MagicMock(spec=requests.Session)
     mock_session.post.side_effect = requests.ConnectionError("Connection refused on 127.0.0.1:18490")
     cfg = MixCloakConfig(transport_mode="nym-bridge", enforce_canary_before_rpc=False)
-    t = StrictMixnetTransport(config=cfg, session=mock_session)
-    with pytest.raises(MixnetUnavailableError):
-        t.post_json("https://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
+    with StrictMixnetTransport(config=cfg, session=mock_session) as t:
+        with pytest.raises(MixnetUnavailableError):
+            t.post_json("https://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
 
 
 def test_transport_runs_preflight_canary_before_rpc_and_blocks_bypass():
@@ -257,9 +257,9 @@ def test_transport_runs_preflight_canary_before_rpc_and_blocks_bypass():
         clearnet_baseline_ip="203.0.113.7",
         enforce_canary_before_rpc=True,
     )
-    t = StrictMixnetTransport(config=cfg, session=mock_session)
-    with pytest.raises(MixnetBypassError):
-        t.post_json("https://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
+    with StrictMixnetTransport(config=cfg, session=mock_session) as t:
+        with pytest.raises(MixnetBypassError):
+            t.post_json("https://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
     # Only the canary ran; RPC payload NEVER left the machine!
     assert mock_session.post.call_count == 1
 
@@ -274,14 +274,14 @@ def test_transport_socks5h_passes_explicit_socks5h_proxies():
         socks5h_url="socks5h://127.0.0.1:1080",
         enforce_canary_before_rpc=False,
     )
-    t = StrictMixnetTransport(config=cfg, session=mock_session)
-    resp = t.post_json("https://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
+    with StrictMixnetTransport(config=cfg, session=mock_session) as t:
+        resp = t.post_json("https://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
     assert resp.status_code == 200
     _, kwargs = mock_session.request.call_args
     assert kwargs["proxies"] == {
         "https": "socks5h://127.0.0.1:1080",
-        "http": "socks5h://127.0.0.1:1080",
     }
+    assert kwargs["allow_redirects"] is False
 
 
 def test_transport_surfaces_bridge_bypass_flag():
@@ -291,9 +291,9 @@ def test_transport_surfaces_bridge_bypass_flag():
         {"ok": False, "bypass_detected": True, "error": "Direct undici request detected"},
     )
     cfg = MixCloakConfig(transport_mode="nym-bridge", enforce_canary_before_rpc=False)
-    t = StrictMixnetTransport(config=cfg, session=mock_session)
-    with pytest.raises(MixnetBypassError):
-        t.post_json("https://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
+    with StrictMixnetTransport(config=cfg, session=mock_session) as t:
+        with pytest.raises(MixnetBypassError):
+            t.post_json("https://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
 
 
 # ---------------------------------------------------------------------------
@@ -303,7 +303,7 @@ def test_transport_surfaces_bridge_bypass_flag():
 def _make_agent_with_rpc_map(rpc_map: Dict[str, Any], network: str = "bsc_mainnet") -> BNBPrivacyAgent:
     mock_session = MagicMock(spec=requests.Session)
 
-    def fake_post(url, json=None, timeout=None):
+    def fake_post(url, json=None, timeout=None, **kwargs):
         target = json["url"]
         if "ipify" in target:
             return _make_mock_response(
@@ -333,6 +333,7 @@ def _make_agent_with_rpc_map(rpc_map: Dict[str, Any], network: str = "bsc_mainne
         transport_mode="nym-bridge",
         clearnet_baseline_ip="203.0.113.7",
         enforce_canary_before_rpc=True,
+        install_socket_guard=False,
     )
     transport = StrictMixnetTransport(config=cfg, session=mock_session)
     return BNBPrivacyAgent(transport=transport, network=network, signer=EIP155Signer(TEST_PRIVKEY))
@@ -471,9 +472,9 @@ def test_socket_leak_guard_logs_even_when_fail_open(caplog):
 def test_transport_rejects_plaintext_http_rpc_url():
     mock_session = MagicMock(spec=requests.Session)
     cfg = MixCloakConfig(transport_mode="nym-bridge", enforce_canary_before_rpc=False)
-    t = StrictMixnetTransport(config=cfg, session=mock_session)
-    with pytest.raises(PlaintextExitError):
-        t.post_json("http://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
+    with StrictMixnetTransport(config=cfg, session=mock_session) as t:
+        with pytest.raises(PlaintextExitError):
+            t.post_json("http://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
     assert mock_session.post.call_count == 0
 
 
@@ -503,4 +504,340 @@ def test_bnb_agent_broadcast_rejects_malformed_raw_tx():
     agent = _make_agent_with_rpc_map({}, network="bsc_mainnet")
     with pytest.raises(ValueError):
         agent.broadcast_raw_transaction("not-a-hex-tx")
+
+
+# ---------------------------------------------------------------------------
+# 6. Adversarial Security, Cryptography & Hygiene Regression Tests
+# ---------------------------------------------------------------------------
+
+def test_proxy_url_rejects_non_loopback_socks5h_and_embedded_credentials():
+    with pytest.raises(MixnetBypassError):
+        validate_proxy_url("socks5h://198.51.100.10:1080", "socks5h")
+    with pytest.raises(MixnetBypassError):
+        validate_proxy_url("socks5h://remote-proxy.example.com:1080", "socks5h")
+    with pytest.raises(MixnetBypassError):
+        validate_proxy_url("socks5h://user:secret@127.0.0.1:1080", "socks5h")
+    with pytest.raises(MixnetBypassError):
+        validate_proxy_url("http://user:secret@127.0.0.1:18490", "nym-bridge")
+
+
+def test_destination_url_blocks_parser_differential_numeric_hex_octal_cgnat_and_localhost_tld():
+    blocked_targets = [
+        "https://localhost./rpc",
+        "https://sub.localhost/rpc",
+        "https://internal-node.local/rpc",
+        "https://metadata.internal/rpc",
+        "https://2130706433",          # 127.0.0.1 as 32-bit decimal
+        "https://0x7f000001",          # 127.0.0.1 as hex
+        "https://0177.0.0.1",          # 127.0.0.1 as octal
+        "https://100.64.0.1",          # RFC 6598 CGNAT
+        "https://224.0.0.1",           # Multicast
+        "https://0.0.0.0",             # Unspecified
+        "https://[::ffff:127.0.0.1]",  # IPv4-mapped IPv6 loopback
+        "https://[::ffff:169.254.169.254]",  # IPv4-mapped IPv6 link-local metadata
+        "https://user:pass@bsc-dataseed.bnbchain.org",
+    ]
+    for bad in blocked_targets:
+        with pytest.raises(MixnetBypassError, match="Blocked"):
+            validate_destination_url(bad, require_https=True)
+
+
+def test_transport_blocks_https_to_http_and_private_redirect_downgrade():
+    # 1. socks5h mode: upstream 302 redirect to http:// MUST raise PlaintextExitError
+    mock_socks_session = MagicMock(spec=requests.Session)
+    redir_http = _make_mock_response(302, "")
+    redir_http.headers = {"Location": "http://bsc-dataseed.bnbchain.org/downgraded"}
+    mock_socks_session.request.return_value = redir_http
+    cfg_socks = MixCloakConfig(transport_mode="socks5h", enforce_canary_before_rpc=False)
+    with StrictMixnetTransport(config=cfg_socks, session=mock_socks_session) as t:
+        with pytest.raises(PlaintextExitError):
+            t.post_json("https://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
+
+    # 2. nym-bridge mode: upstream 307 redirect to private metadata IP MUST raise MixnetBypassError
+    mock_bridge_session = MagicMock(spec=requests.Session)
+    mock_bridge_session.post.return_value = _make_mock_response(
+        200,
+        {
+            "ok": True,
+            "status": 307,
+            "headers": {"location": "https://169.254.169.254/latest/meta-data/"},
+            "body": "",
+            "exit_ip": "185.100.86.107",
+        },
+    )
+    cfg_bridge = MixCloakConfig(transport_mode="nym-bridge", enforce_canary_before_rpc=False)
+    with StrictMixnetTransport(config=cfg_bridge, session=mock_bridge_session) as t:
+        with pytest.raises(MixnetBypassError):
+            t.post_json("https://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
+
+
+def test_transport_auto_installs_socket_leak_guard_and_uninstalls_on_close():
+    mock_session = MagicMock(spec=requests.Session)
+    cfg = MixCloakConfig(transport_mode="nym-bridge", enforce_canary_before_rpc=False, install_socket_guard=True)
+    with StrictMixnetTransport(config=cfg, session=mock_session) as t:
+        assert t.bypass_guard.socket_guard._installed is True
+        with pytest.raises(DnsLeakError):
+            socket.getaddrinfo("bsc-dataseed.bnbchain.org", 443)
+    assert t.bypass_guard.socket_guard._installed is False
+
+
+def test_socket_leak_guard_traps_gethostbyname_gethostbyname_ex_and_bnbchain_subdomains():
+    policy = RoutePolicy(
+        routed_hosts={"bsc-dataseed.bnbchain.org"},
+        clearnet_exceptions={"validator.nymtech.net"},
+        fail_closed=True,
+    )
+    with SocketLeakGuard(policy) as guard:
+        with pytest.raises(DnsLeakError):
+            socket.gethostbyname("bsc-dataseed.bnbchain.org")
+        with pytest.raises(DnsLeakError):
+            socket.gethostbyname_ex("bsc-dataseed1.bnbchain.org.")
+        assert len(guard.events) == 2
+        assert guard.events[0].layer == "socket.gethostbyname"
+        assert guard.events[1].layer == "socket.gethostbyname_ex"
+
+
+def test_flow_registry_flags_mixnet_host_on_clearnet_route_and_allows_fallback_hosts():
+    policy = RoutePolicy(routed_hosts={"bsc-dataseed.bnbchain.org"}, clearnet_exceptions=set())
+    bg = BypassGuard(policy=policy)
+    # Fallback echo & RPC hosts routed via mixnet are declared and valid
+    bg.flow_registry.record_observation("icanhazip.com", route="mixnet", method="GET")
+    bg.flow_registry.record_observation("bsc-dataseed.defibit.io", route="mixnet", method="POST")
+    assert bg.flow_registry.audit_undeclared_flows() == []
+    assert bg.audit_report()["status"] == "PASS"
+
+    # A mixnet-only host observed on clearnet MUST be flagged as a route violation!
+    bg.flow_registry.record_observation("bsc-dataseed.bnbchain.org", route="clearnet", method="POST")
+    violations = bg.flow_registry.audit_undeclared_flows()
+    assert len(violations) == 1
+    assert violations[0]["host"] == "bsc-dataseed.bnbchain.org"
+    assert bg.audit_report()["status"] == "VIOLATIONS_DETECTED"
+
+
+def test_transport_forwards_bridge_bearer_token_and_raises_on_401_403():
+    mock_session = MagicMock(spec=requests.Session)
+    mock_session.post.return_value = _make_mock_response(
+        200,
+        {"ok": True, "status": 200, "headers": {}, "body": '{"jsonrpc":"2.0","id":1,"result":"0x38"}'},
+    )
+    cfg = MixCloakConfig(
+        transport_mode="nym-bridge",
+        bridge_auth_token="test-bridge-token-99",
+        enforce_canary_before_rpc=False,
+    )
+    with StrictMixnetTransport(config=cfg, session=mock_session) as t:
+        t.post_json("https://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
+        _, kwargs = mock_session.post.call_args
+        assert kwargs["headers"]["Authorization"] == "Bearer test-bridge-token-99"
+
+        mock_session.post.return_value = _make_mock_response(403, {"ok": False, "error": "Forbidden"})
+        with pytest.raises(MixnetBypassError):
+            t.post_json("https://bsc-dataseed.bnbchain.org", {"jsonrpc": "2.0", "id": 2, "method": "eth_chainId", "params": []})
+
+
+def test_keccak256_differs_from_nist_sha3_and_handles_rate_boundaries():
+    import hashlib
+
+    # Ethereum Keccak-256 uses 0x01 domain padding, NOT NIST FIPS-202 SHA3-256 (0x06)
+    assert keccak256(b"") != hashlib.sha3_256(b"").digest()
+    assert keccak256(b"abc").hex() == "4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45"
+    # Rate boundary tests (rate = 136 bytes: 135 = single-byte 0x81 pad; 136 = full extra block)
+    assert len(keccak256(b"a" * 135)) == 32
+    assert len(keccak256(b"a" * 136)) == 32
+    assert keccak256(b"a" * 135) != keccak256(b"a" * 136)
+
+
+def test_eip155_low_s_invariants_and_strict_bounds_validation():
+    from mixcloak.crypto_eip155 import _SECP_N
+
+    # Uppercase 0X prefix accepted cleanly
+    signer = EIP155Signer("0X" + TEST_PRIVKEY[2:].upper())
+    for nonce in range(10):
+        tx = signer.sign_transaction(
+            nonce=nonce,
+            gas_price=3_000_000_000,
+            gas_limit=21_000,
+            to="0X55D398326F99059FF775485246999027B3197955",
+            value_wei=nonce * 10**12,
+            chain_id=56,
+        )
+        assert 1 <= tx.s <= _SECP_N // 2
+        assert tx.v in (56 * 2 + 35, 56 * 2 + 36)
+
+    with pytest.raises(ValueError):
+        signer.sign_transaction(nonce=0, gas_price=1, gas_limit=21000, to="", value_wei=0, chain_id=0)
+    with pytest.raises(ValueError):
+        signer.sign_transaction(nonce=0, gas_price=1, gas_limit=0, to="", value_wei=0, chain_id=56)
+    with pytest.raises(ValueError):
+        signer.sign_transaction(nonce=-1, gas_price=1, gas_limit=21000, to="", value_wei=0, chain_id=56)
+
+
+def test_bep20_abi_rejects_truncated_out_of_bounds_and_odd_hex_payloads():
+    with pytest.raises(ValueError):
+        BEP20ABI.decode_string("0x123")  # odd length
+    # Offset points past buffer end (0x1000 bytes)
+    bad_offset = "0x" + f"{4096:064x}" + f"{4:064x}" + b"USDT".hex().ljust(64, "0")
+    with pytest.raises(ValueError, match="offset out of bounds"):
+        BEP20ABI.decode_string(bad_offset)
+    # Length claims 200 bytes when only 32 bytes follow
+    truncated = "0x" + f"{32:064x}" + f"{200:064x}" + b"USDT".hex().ljust(64, "0")
+    with pytest.raises(ValueError, match="truncated"):
+        BEP20ABI.decode_string(truncated)
+
+
+def test_node_bridge_csrf_dns_rebinding_auth_and_ssrf_guards():
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("Node.js not available")
+
+    script = """
+    import assert from 'node:assert/strict';
+    import { validateBridgeRequestSecurity, validateBridgeTargetUrl } from './mixcloak_bridge.mjs';
+
+    // 1. DNS-rebinding Host header blocked
+    assert.equal(validateBridgeRequestSecurity({ host: 'evil-rebind.com:18490' }, 18490, '').status, 403);
+    assert.equal(validateBridgeRequestSecurity({ host: '127.0.0.1:18490' }, 18490, '').ok, true);
+
+    // 2. Drive-by browser Origin & Sec-Fetch-Site CSRF blocked
+    assert.equal(validateBridgeRequestSecurity({ host: '127.0.0.1:18490', origin: 'https://evil.example' }, 18490, '').status, 403);
+    assert.equal(validateBridgeRequestSecurity({ host: '127.0.0.1:18490', 'sec-fetch-site': 'cross-site' }, 18490, '').status, 403);
+
+    // 3. Bearer token auth enforced when configured
+    assert.equal(validateBridgeRequestSecurity({ host: '127.0.0.1:18490' }, 18490, 's3cr3t').status, 401);
+    assert.equal(validateBridgeRequestSecurity({ host: '127.0.0.1:18490', authorization: 'Bearer wrong' }, 18490, 's3cr3t').status, 401);
+    assert.equal(validateBridgeRequestSecurity({ host: '127.0.0.1:18490', authorization: 'Bearer s3cr3t' }, 18490, 's3cr3t').ok, true);
+
+    // 4. Target URL HTTPS, SSRF & allowlist enforcement
+    const plain = validateBridgeTargetUrl('http://bsc-dataseed.bnbchain.org');
+    assert.equal(plain.ok, false);
+    assert.equal(plain.plaintext_blocked, true);
+    assert.equal(validateBridgeTargetUrl('https://127.0.0.1:8545').ok, false);
+    assert.equal(validateBridgeTargetUrl('https://169.254.169.254/latest/meta-data/').ok, false);
+    assert.equal(validateBridgeTargetUrl('https://100.64.0.1/').ok, false);
+    assert.equal(validateBridgeTargetUrl('https://untrusted-exfil.example.com/').status, 403);
+    assert.equal(validateBridgeTargetUrl('https://bsc-dataseed.bnbchain.org').ok, true);
+    assert.equal(validateBridgeTargetUrl('https://api.ipify.org').ok, true);
+    """
+    res = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=str(ROOT / "node_client"),
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert res.returncode == 0, f"Node bridge security assertions failed: {res.stderr}"
+
+
+def test_node_ethers_adapter_blocks_ssrf_and_plaintext():
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("Node.js not available")
+
+    script = """
+    import assert from 'node:assert/strict';
+    import { assertSafeHttpsDestination, strictBnbMixFetch, strictEthersGetUrl } from './bnb_ethers_adapter.mjs';
+
+    assert.throws(() => assertSafeHttpsDestination('http://bsc-dataseed.bnbchain.org'), /PlaintextExitError/);
+    assert.throws(() => assertSafeHttpsDestination('https://127.0.0.1:8545'), /BypassGuard/);
+    assert.throws(() => assertSafeHttpsDestination('https://[::ffff:127.0.0.1]/'), /BypassGuard/);
+    assert.throws(() => assertSafeHttpsDestination('https://foo.localhost/'), /BypassGuard/);
+    assert.equal(assertSafeHttpsDestination('https://opbnb-mainnet-rpc.bnbchain.org').hostname, 'opbnb-mainnet-rpc.bnbchain.org');
+
+    // Tunnel not initialized -> must fail-closed (never fall back to native clearnet fetch)
+    await assert.rejects(() => strictBnbMixFetch('https://bsc-dataseed.bnbchain.org'), /fail-closed/);
+    await assert.rejects(() => strictEthersGetUrl({ url: 'https://bsc-dataseed.bnbchain.org' }), /fail-closed/);
+    """
+    res = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=str(ROOT / "node_client"),
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert res.returncode == 0, f"Node ethers adapter assertions failed: {res.stderr}"
+
+
+def test_web_console_github_pages_subpath_csp_and_xss_escaping():
+    import re
+
+    docs_html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    web_html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+
+    # 1. Relative data fetch path for GitHub Pages subpath (/mixcloak/)
+    assert "./data/live_routing_benchmark.json" in docs_html
+    assert 'fetch("/data/' not in docs_html and "fetch('/data/" not in docs_html
+    assert re.search(r'(?:src|href)=["\']/(?!/)', docs_html) is None
+
+    # 2. Strict CSP omitting routed BNB RPC hosts while permitting Nym WSS + validator directory
+    assert 'http-equiv="Content-Security-Policy"' in docs_html
+    assert "connect-src 'self' wss: https://validator.nymtech.net;" in docs_html
+    assert "bsc-dataseed.bnbchain.org" not in docs_html.split('Content-Security-Policy"')[1].split("/>")[0]
+
+    # 3. DOM XSS escaping & WebSocket/sendBeacon LeakGuard installed
+    assert "function escHtml(" in web_html
+    assert "escHtml(dir.hostname)" in web_html
+    assert "escHtml(bep20.symbol)" in web_html
+    assert "window.WebSocket = function" in web_html
+    assert "navigator.sendBeacon = function" in web_html
+
+    # 4. Inline JSON block cannot contain raw unescaped '</script'
+    inline_json_block = docs_html.split('<script id="mixcloak-proof-data" type="application/json">')[1].split("</script>")[0]
+    assert "</script" not in inline_json_block.lower()
+    parsed_inline = json.loads(inline_json_block)
+    assert parsed_inline["source_ip_proof"]["mixnet_exit_ip"] == "185.100.86.107"
+
+
+def test_zero_leaked_ips_or_local_paths_in_tracked_files():
+    import re
+
+    ip4_re = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+    allowed_ips = {
+        "127.0.0.1",        # Loopback
+        "0.0.0.0",          # Unspecified test vector
+        "100.64.0.1",       # RFC 6598 CGNAT test vector
+        "169.254.169.254",  # Link-local metadata SSRF test vector
+        "185.100.86.107",   # Live Nym Mainnet IPR Exit Node #2895 (Finland)
+        "198.51.100.10",    # RFC 5737 TEST-NET-2 vector
+        "203.0.113.7",      # RFC 5737 TEST-NET-3 redacted baseline IP
+        "224.0.0.1",        # Multicast SSRF test vector
+    }
+    forbidden_tokens = ("douyin" + "-speech-factory", "C:\\" + "Users\\", "C:/" + "Users/")
+
+    for p in ROOT.rglob("*"):
+        if any(part in {".git", "node_modules", "__pycache__", ".pytest_cache"} for part in p.parts) or p.is_dir():
+            continue
+        if p.suffix.lower() in {".png", ".mp4", ".pyc"}:
+            continue
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        found_ips = set(ip4_re.findall(txt))
+        unexpected = found_ips - allowed_ips
+        assert not unexpected, f"Unexpected IPv4 address(es) {unexpected} found in {p}"
+        txt_lower = txt.lower()
+        for tok in forbidden_tokens:
+            assert tok.lower() not in txt_lower, f"Leaked local machine path ({tok}) found in {p}"
+
+
+def test_cross_document_routing_report_and_readme_metric_consistency():
+    proof = load_benchmark_proof(ROOT / "proofs" / "live_routing_benchmark.json")
+    docs_proof = load_benchmark_proof(ROOT / "docs" / "data" / "live_routing_benchmark.json")
+    assert proof == docs_proof
+
+    report_md = (ROOT / "ROUTING_REPORT.md").read_text(encoding="utf-8")
+    readme_md = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert render_routing_report_markdown(proof).strip() == report_md.strip()
+
+    for key_metric in (
+        proof["source_ip_proof"]["mixnet_exit_ip"],
+        proof["source_ip_proof"]["clearnet_ip_sha256_prefix"],
+        str(proof["source_ip_proof"]["nym_directory_verification"]["node_id"]),
+        proof["source_ip_proof"]["nym_directory_verification"]["hostname"],
+        proof["bep20_live_proof"]["total_supply_formatted"],
+    ):
+        assert key_metric in report_md
+        assert key_metric in readme_md
+
 

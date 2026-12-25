@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,8 +21,8 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "_submission_assets"
 TMP = ASSETS / "_tmp"
-FFMPEG = Path(r"D:\Antigravity\douyin-speech-factory\tools\ffmpeg\bin\ffmpeg.exe")
-FFPROBE = Path(r"D:\Antigravity\douyin-speech-factory\tools\ffmpeg\bin\ffprobe.exe")
+FFMPEG = Path(os.environ.get("FFMPEG_BIN") or shutil.which("ffmpeg") or "ffmpeg")
+FFPROBE = Path(os.environ.get("FFPROBE_BIN") or shutil.which("ffprobe") or "ffprobe")
 VOICE = "en-US-AndrewNeural"  # Crisp, natural technical English narrator
 
 W, H = 1920, 1080
@@ -277,8 +278,8 @@ async def synthesize_all_audio(tmp_dir: Path) -> List[Tuple[str, Path, float]]:
 
 
 def build_video() -> None:
-    if not FFMPEG.exists():
-        raise FileNotFoundError(f"FFmpeg not found at {FFMPEG}")
+    if not (FFMPEG.exists() or shutil.which(str(FFMPEG))):
+        raise FileNotFoundError(f"FFmpeg not found at {FFMPEG} (set FFMPEG_BIN or add ffmpeg to PATH)")
     TMP.mkdir(parents=True, exist_ok=True)
 
     proof = json.loads((ROOT / "proofs" / "live_routing_benchmark.json").read_text(encoding="utf-8"))

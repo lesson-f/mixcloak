@@ -17,7 +17,13 @@ def sync_web_to_docs() -> None:
     docs_data_dir.mkdir(parents=True, exist_ok=True)
 
     proof_data = json.loads(proof_src.read_text(encoding="utf-8"))
-    proof_compact = json.dumps(proof_data, separators=(",", ":"))
+    # Escape '<', '>', '&' so embedded JSON can never break out of <script type="application/json">
+    proof_compact = (
+        json.dumps(proof_data, separators=(",", ":"))
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
 
     html_src = web_tpl.read_text(encoding="utf-8")
     if "__INLINE_PROOF_JSON__" not in html_src:

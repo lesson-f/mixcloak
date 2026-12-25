@@ -18,7 +18,7 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import requests
 
@@ -28,6 +28,7 @@ from mixcloak.bypass_guard import (
     MixCloakError,
     MixnetBypassError,
     MixnetUnavailableError,
+    PlaintextExitError,
     RoutePolicy,
     validate_destination_url,
     validate_proxy_url,
@@ -92,12 +93,32 @@ class StrictMixnetTransport:
             clearnet_baseline_ip=self.config.clearnet_baseline_ip,
             flow_registry=FlowRegistry(),
         )
+        self._owns_socket_guard = False
+        if self.config.install_socket_guard and not self.bypass_guard.socket_guard._installed:
+            self.bypass_guard.socket_guard.install()
+            self._owns_socket_guard = True
 
         # Dedicated session with trust_env=False so OS/env proxies can NEVER hijack traffic
         self._session = session or requests.Session()
         self._session.trust_env = False
         self._semaphore = threading.BoundedSemaphore(max(1, self.config.max_concurrency))
         self.audit_log: List[Dict[str, Any]] = []
+
+    def _reject_redirect_response(self, source_url: str, status_code: int, headers: Dict[str, str]) -> None:
+        if 300 <= status_code < 400:
+            loc = ""
+            for k, v in headers.items():
+                if k.lower() == "location":
+                    loc = str(v).strip()
+                    break
+            resolved = urljoin(source_url, loc) if loc else "<missing Location>"
+            if loc:
+                # Raise PlaintextExitError specifically if redirect downgrades HTTPS -> HTTP
+                validate_destination_url(resolved, require_https=self.config.require_https)
+            raise MixnetBypassError(
+                f"Blocked unexpected HTTP {status_code} redirect from '{source_url}' to '{resolved}' "
+                "to prevent redirect-based downgrade or destination spoofing."
+            )
 
     def _raw_mixnet_request(
         self,
@@ -124,12 +145,21 @@ class StrictMixnetTransport:
                         "body": body,
                         "timeout_ms": int(req_timeout * 1000),
                     }
+                    bridge_headers: Dict[str, str] = {"Content-Type": "application/json"}
+                    if self.config.bridge_auth_token:
+                        bridge_headers["Authorization"] = f"Bearer {self.config.bridge_auth_token}"
                     resp = self._session.post(
                         f"{self.validated_endpoint}/mixfetch",
                         json=bridge_payload,
+                        headers=bridge_headers,
                         timeout=req_timeout + 5.0,
+                        allow_redirects=False,
                     )
                     latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                    if resp.status_code in (401, 403):
+                        raise MixnetBypassError(
+                            f"Nym mix-fetch bridge rejected request (HTTP {resp.status_code}): {resp.text[:240]}"
+                        )
                     if resp.status_code >= 500:
                         raise MixnetUnavailableError(
                             f"Nym mix-fetch bridge returned HTTP {resp.status_code}: {resp.text[:240]}"
@@ -139,21 +169,25 @@ class StrictMixnetTransport:
                         err_msg = envelope.get("error", "Unknown bridge failure")
                         if envelope.get("bypass_detected"):
                             raise MixnetBypassError(f"Bridge bypass tripwire triggered: {err_msg}")
+                        if envelope.get("plaintext_blocked"):
+                            raise PlaintextExitError(f"Bridge HTTPS guard blocked request: {err_msg}")
                         raise MixnetUnavailableError(f"Nym mix-fetch error: {err_msg}")
+                    res_headers = dict(envelope.get("headers", {}))
+                    res_status = int(envelope["status"])
+                    self._reject_redirect_response(url, res_status, res_headers)
                     result = TransportResponse(
-                        status_code=int(envelope["status"]),
+                        status_code=res_status,
                         text=str(envelope.get("body", "")),
-                        headers=dict(envelope.get("headers", {})),
+                        headers=res_headers,
                         latency_ms=latency_ms,
                         route="mixnet:nym-bridge",
                         exit_ip=envelope.get("exit_ip") or self.bypass_guard.verified_exit_ip,
                     )
                 else:
-                    # socks5h:// remote-DNS-only via nym-socks5-client
-                    proxies = {
-                        "https": self.validated_endpoint,
-                        "http": self.validated_endpoint,
-                    }
+                    # socks5h:// remote-DNS-only via nym-socks5-client (HTTPS-only when require_https=True; no auto-redirects)
+                    proxies: Dict[str, str] = {"https": self.validated_endpoint}
+                    if not self.config.require_https:
+                        proxies["http"] = self.validated_endpoint
                     resp = self._session.request(
                         method=method.upper(),
                         url=url,
@@ -161,12 +195,15 @@ class StrictMixnetTransport:
                         data=body,
                         proxies=proxies,
                         timeout=req_timeout,
+                        allow_redirects=False,
                     )
                     latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                    res_headers = dict(resp.headers)
+                    self._reject_redirect_response(url, resp.status_code, res_headers)
                     result = TransportResponse(
                         status_code=resp.status_code,
                         text=resp.text,
-                        headers=dict(resp.headers),
+                        headers=res_headers,
                         latency_ms=latency_ms,
                         route="mixnet:socks5h",
                         exit_ip=self.bypass_guard.verified_exit_ip,
@@ -263,4 +300,13 @@ class StrictMixnetTransport:
         )
 
     def close(self) -> None:
+        if self._owns_socket_guard:
+            self.bypass_guard.socket_guard.uninstall()
+            self._owns_socket_guard = False
         self._session.close()
+
+    def __enter__(self) -> "StrictMixnetTransport":
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()

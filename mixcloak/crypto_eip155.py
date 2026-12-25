@@ -147,8 +147,15 @@ def _rfc6979_k(privkey_int: int, msg_hash: bytes) -> int:
         v = hmac.new(k, v, hashlib.sha256).digest()
 
 
+def _strip_hex_prefix(val: str) -> str:
+    s = val.strip()
+    if s.startswith(("0x", "0X")):
+        return s[2:]
+    return s
+
+
 def _parse_privkey(privkey: Union[str, bytes]) -> int:
-    raw = bytes.fromhex(privkey[2:] if privkey.startswith("0x") else privkey) if isinstance(privkey, str) else privkey
+    raw = bytes.fromhex(_strip_hex_prefix(privkey)) if isinstance(privkey, str) else privkey
     if len(raw) != 32:
         raise ValueError("Private key must be exactly 32 bytes.")
     val = int.from_bytes(raw, "big")
@@ -159,7 +166,7 @@ def _parse_privkey(privkey: Union[str, bytes]) -> int:
 
 def to_checksum_address(address: str) -> str:
     """Encode an EVM/BNB 20-byte address using EIP-55 mixed-case checksum."""
-    clean = address.lower().removeprefix("0x")
+    clean = _strip_hex_prefix(address).lower()
     if len(clean) != 40:
         raise ValueError(f"Invalid 20-byte address: {address!r}")
     int(clean, 16)  # validate hex
@@ -196,7 +203,8 @@ def ecdsa_sign_recoverable(msg_hash: bytes, privkey: Union[str, bytes]) -> Tuple
     s = (pow(k, -1, _SECP_N) * (z + r * d)) % _SECP_N
     if s == 0:
         raise RuntimeError("Degenerate ECDSA s=0")
-    recid = (y1 & 1) | (2 if x1 >= _SECP_N else 0)
+    # EIP-155 / EIP-2 y-parity is strictly 1 bit in {0, 1} so v = chainId * 2 + 35 + yParity never corrupts chainId
+    recid = y1 & 1
     if s > _SECP_N // 2:
         s = _SECP_N - s
         recid ^= 1
@@ -275,11 +283,19 @@ class EIP155Signer:
         data: Union[str, bytes] = b"",
         chain_id: int = 56,
     ) -> SignedTransaction:
-        to_bytes = bytes.fromhex(to.removeprefix("0x")) if to else b""
+        if chain_id < 1:
+            raise ValueError(f"EIP-155 chain_id must be >= 1, got {chain_id}")
+        if nonce < 0 or gas_price < 0 or value_wei < 0:
+            raise ValueError("Transaction nonce, gas_price, and value_wei must be non-negative")
+        if gas_limit < 1:
+            raise ValueError(f"Transaction gas_limit must be >= 1, got {gas_limit}")
+
+        to_clean = _strip_hex_prefix(to) if to else ""
+        to_bytes = bytes.fromhex(to_clean) if to_clean else b""
         if to and len(to_bytes) != 20:
             raise ValueError(f"Invalid recipient address: {to!r}")
         data_bytes = (
-            bytes.fromhex(data.removeprefix("0x"))
+            bytes.fromhex(_strip_hex_prefix(data))
             if isinstance(data, str)
             else bytes(data)
         )
@@ -335,7 +351,7 @@ class BEP20ABI:
 
     @staticmethod
     def _pad_address(addr: str) -> str:
-        clean = addr.lower().removeprefix("0x")
+        clean = _strip_hex_prefix(addr).lower()
         if len(clean) != 40:
             raise ValueError(f"Invalid EVM address: {addr!r}")
         int(clean, 16)
@@ -373,20 +389,31 @@ class BEP20ABI:
 
     @staticmethod
     def decode_uint256(hex_data: str) -> int:
-        clean = hex_data.removeprefix("0x")
+        clean = _strip_hex_prefix(hex_data)
         if not clean:
             return 0
-        return int(clean, 16)
+        val = int(clean, 16)
+        if val < 0 or val >= (1 << 256):
+            raise ValueError(f"Decoded uint256 exceeds 256 bits: {hex_data!r}")
+        return val
 
     @staticmethod
     def decode_string(hex_data: str) -> str:
-        clean = hex_data.removeprefix("0x")
+        clean = _strip_hex_prefix(hex_data)
+        if len(clean) % 2 != 0:
+            raise ValueError(f"Malformed odd-length ABI hex string: {hex_data!r}")
         if len(clean) == 64:
             # Handle legacy bytes32 string tokens (e.g. MKR-style)
             return bytes.fromhex(clean).rstrip(b"\x00").decode("utf-8", errors="replace")
         if len(clean) < 128:
             raise ValueError(f"ABI string response too short: {hex_data!r}")
-        offset = int(clean[0:64], 16) * 2
+        offset_bytes = int(clean[0:64], 16)
+        offset = offset_bytes * 2
+        if offset + 64 > len(clean):
+            raise ValueError(f"ABI string offset out of bounds ({offset_bytes} bytes): {hex_data[:80]!r}")
         length = int(clean[offset : offset + 64], 16)
-        raw_bytes = bytes.fromhex(clean[offset + 64 : offset + 64 + length * 2])
+        end_idx = offset + 64 + length * 2
+        if end_idx > len(clean):
+            raise ValueError(f"ABI string payload truncated (expected {length} bytes): {hex_data[:80]!r}")
+        raw_bytes = bytes.fromhex(clean[offset + 64 : end_idx])
         return raw_bytes.decode("utf-8", errors="replace")
