@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+dist/
+build/
+
+# Node.js
+node_modules/
+npm-debug.log*
+
+# Submission scratch & secrets
+.env
+.env.*
+*.key
+*.pem
+_submission_assets/_tmp/
+.DS_Store
+Thumbs.db

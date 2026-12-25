@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mixcloak"
+version = "1.0.0"
+description = "Network-layer privacy shield routing BNB Smart Chain & opBNB wallet, dApp, and AI agent traffic strictly through the Nym mixnet."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "LessonF", email = "195416822+lesson-f@users.noreply.github.com" }]
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31.0",
+    "PySocks>=1.7.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[project.scripts]
+mixcloak = "mixcloak.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["mixcloak*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

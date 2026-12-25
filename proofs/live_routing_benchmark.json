@@ -1,0 +1,410 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at_utc": "2026-12-25T13:53:24.333Z",
+  "execution_mode": "LIVE_NYM_MAINNET",
+  "project": "MixCloak",
+  "author": "LessonF (lesson-f)",
+  "startup_config": {
+    "privacy_enabled": true,
+    "failure_policy": "fail-closed",
+    "force_tls": true,
+    "poisson_mixing_enabled": true,
+    "cover_traffic_enabled": true,
+    "routed_hosts": [
+      "bsc-dataseed.bnbchain.org",
+      "bsc-testnet-dataseed.bnbchain.org",
+      "opbnb-mainnet-rpc.bnbchain.org",
+      "opbnb-testnet-rpc.bnbchain.org"
+    ],
+    "node_version": "24.14.1",
+    "mix_fetch_version": "3.1.2",
+    "mix_tunnel_version": "0.3.7",
+    "iterations_per_flow": 5
+  },
+  "tunnel": {
+    "setup_ms": 17174.8,
+    "state": "ready",
+    "entry_gateway_ws": "wss://gw-us-02.nym.aethergate.org:9001/",
+    "entry_gateway_id": "DTmdCCQSa6myTdfRzpJwBjAYtXyzZvPDsEwx8SStQKom",
+    "ipr_candidates_count": 626,
+    "ipr_address": "BfvAQbZuKGVFRAZJ3b4eRzwinNHF2KNZ6ubGFUJxp5GB.BuPAMdLUQyagK1B27yXXumahfHzRjF2y7ZpnVP6cz92m@EgkVwrU4gy8CFVgzGFu6gRSRXEmV52h2t4n1J6MKMQnS",
+    "ipr_connect_seconds": 1.271,
+    "cold_first_requests": {
+      "bsc-dataseed.bnbchain.org": {
+        "method": "eth_chainId",
+        "result": "0x38",
+        "latency_ms": 12583.3
+      },
+      "bsc-testnet-dataseed.bnbchain.org": {
+        "method": "eth_chainId",
+        "result": "0x61",
+        "latency_ms": 13011.3
+      },
+      "opbnb-mainnet-rpc.bnbchain.org": {
+        "method": "eth_chainId",
+        "result": "0xcc",
+        "latency_ms": 12339.2
+      }
+    }
+  },
+  "source_ip_proof": {
+    "echo_service_url": "https://api.ipify.org",
+    "mixnet_exit_ip": "185.100.86.107",
+    "mixnet_echo_latency_ms": 15076,
+    "clearnet_ip_redacted": "203.0.113.7 (RFC 5737 redacted)",
+    "clearnet_ip_sha256_prefix": "81e6179d364d",
+    "clearnet_echo_latency_ms": 622.2,
+    "ips_differ": true,
+    "nym_directory_verification": {
+      "verified_in_nym_api": true,
+      "directory_url": "https://validator.nymtech.net/api/v1/nym-nodes/described",
+      "total_directory_nodes_checked": 885,
+      "node_id": 2895,
+      "hostname": "exit-node.finland-2.nym.cat",
+      "ip_addresses": [
+        "185.100.86.107"
+      ],
+      "ip_exact_match": true,
+      "ed25519_identity_key": "EgkVwrU4gy8CFVgzGFu6gRSRXEmV52h2t4n1J6MKMQnS",
+      "location_country": "FI",
+      "declared_role": {
+        "mixnode": false,
+        "entry": true,
+        "exit_nr": true,
+        "exit_ipr": true
+      },
+      "ip_packet_router_address": "BfvAQbZuKGVFRAZJ3b4eRzwinNHF2KNZ6ubGFUJxp5GB.BuPAMdLUQyagK1B27yXXumahfHzRjF2y7ZpnVP6cz92m@EgkVwrU4gy8CFVgzGFu6gRSRXEmV52h2t4n1J6MKMQnS"
+    }
+  },
+  "bypass_check": {
+    "node_version": "24.14.1",
+    "channels_monitored": [
+      "net.client.socket",
+      "undici:request:create"
+    ],
+    "setup_phase_socket_count": 6,
+    "setup_phase_hosts": [
+      "validator.nymtech.net",
+      "127.0.0.1",
+      "gw-us-02.nym.aethergate.org"
+    ],
+    "app_phase_socket_count": 0,
+    "app_phase_undici_request_count": 0,
+    "app_phase_bypass_count": 0,
+    "app_phase_status": "PASS",
+    "negative_tripwire_test": {
+      "description": "Simulated direct native fetch() leak to https://bsc-dataseed.bnbchain.org",
+      "detected": true,
+      "captured_host": "bsc-dataseed.bnbchain.org",
+      "undici_channel_hits": 1,
+      "socket_channel_hits": 1,
+      "expected_exit_code_on_leak": 1,
+      "status": "PASS_TRIPWIRE_CAUGHT_LEAK"
+    }
+  },
+  "bep20_live_proof": {
+    "contract": "0x55d398326f99059fF775485246999027B3197955",
+    "network": "BSC Mainnet (chainId 56)",
+    "symbol": "USDT",
+    "decimals": 18,
+    "total_supply_raw_hex": "0x00000000000000000000000000000000000000001dada59ca2cf465df78dd7d8",
+    "total_supply_formatted": "9,184,991,531",
+    "verified_via_mixnet": true
+  },
+  "latency_benchmarks": [
+    {
+      "id": "bsc_mainnet_eth_chainId",
+      "label": "BSC Mainnet — eth_chainId",
+      "network": "BSC Mainnet",
+      "chain_id": 56,
+      "rpc_url": "https://bsc-dataseed.bnbchain.org",
+      "method": "eth_chainId",
+      "mixnet": {
+        "count": 5,
+        "min_ms": 1301.1,
+        "p50_ms": 1495.9,
+        "p95_ms": 4110.7,
+        "max_ms": 4760.5,
+        "mean_ms": 2082.1,
+        "samples_ms": [
+          1511.4,
+          4760.5,
+          1341.3,
+          1495.9,
+          1301.1
+        ]
+      },
+      "clearnet": {
+        "count": 5,
+        "min_ms": 220.3,
+        "p50_ms": 226.8,
+        "p95_ms": 227,
+        "max_ms": 227,
+        "mean_ms": 224.4,
+        "samples_ms": [
+          227,
+          220.3,
+          227,
+          221,
+          226.8
+        ]
+      },
+      "overhead_p50_ms": 1269.1,
+      "multiplier_p50_x": 6.6,
+      "mixnet_sample_result": "0x38",
+      "clearnet_sample_result": "0x38"
+    },
+    {
+      "id": "bsc_mainnet_eth_blockNumber",
+      "label": "BSC Mainnet — eth_blockNumber",
+      "network": "BSC Mainnet",
+      "chain_id": 56,
+      "rpc_url": "https://bsc-dataseed.bnbchain.org",
+      "method": "eth_blockNumber",
+      "mixnet": {
+        "count": 5,
+        "min_ms": 1096.6,
+        "p50_ms": 1353.8,
+        "p95_ms": 1660.3,
+        "max_ms": 1722.6,
+        "mean_ms": 1382.2,
+        "samples_ms": [
+          1096.6,
+          1411.3,
+          1326.7,
+          1353.8,
+          1722.6
+        ]
+      },
+      "clearnet": {
+        "count": 5,
+        "min_ms": 222.6,
+        "p50_ms": 238.7,
+        "p95_ms": 355.9,
+        "max_ms": 378,
+        "mean_ms": 266.1,
+        "samples_ms": [
+          238.7,
+          267.7,
+          222.6,
+          378,
+          223.5
+        ]
+      },
+      "overhead_p50_ms": 1115.1,
+      "multiplier_p50_x": 5.67,
+      "mixnet_sample_result": "0x86de49f",
+      "clearnet_sample_result": "0x86de543"
+    },
+    {
+      "id": "bsc_mainnet_eth_gasPrice",
+      "label": "BSC Mainnet — eth_gasPrice",
+      "network": "BSC Mainnet",
+      "chain_id": 56,
+      "rpc_url": "https://bsc-dataseed.bnbchain.org",
+      "method": "eth_gasPrice",
+      "mixnet": {
+        "count": 5,
+        "min_ms": 1174.2,
+        "p50_ms": 1383.1,
+        "p95_ms": 1672.2,
+        "max_ms": 1691.5,
+        "mean_ms": 1405.8,
+        "samples_ms": [
+          1691.5,
+          1595,
+          1174.2,
+          1185.2,
+          1383.1
+        ]
+      },
+      "clearnet": {
+        "count": 5,
+        "min_ms": 221.1,
+        "p50_ms": 227.2,
+        "p95_ms": 563.7,
+        "max_ms": 647.8,
+        "mean_ms": 309.6,
+        "samples_ms": [
+          647.8,
+          224.4,
+          227.2,
+          221.1,
+          227.3
+        ]
+      },
+      "overhead_p50_ms": 1155.9,
+      "multiplier_p50_x": 6.09,
+      "mixnet_sample_result": "0x2faf080",
+      "clearnet_sample_result": "0x2faf080"
+    },
+    {
+      "id": "bsc_mainnet_eth_getBalance",
+      "label": "BSC Mainnet — eth_getBalance (System Vault)",
+      "network": "BSC Mainnet",
+      "chain_id": 56,
+      "rpc_url": "https://bsc-dataseed.bnbchain.org",
+      "method": "eth_getBalance",
+      "mixnet": {
+        "count": 5,
+        "min_ms": 1277.7,
+        "p50_ms": 1491.5,
+        "p95_ms": 1618.8,
+        "max_ms": 1648.2,
+        "mean_ms": 1448.2,
+        "samples_ms": [
+          1322.6,
+          1648.2,
+          1491.5,
+          1277.7,
+          1500.9
+        ]
+      },
+      "clearnet": {
+        "count": 5,
+        "min_ms": 222.4,
+        "p50_ms": 222.7,
+        "p95_ms": 225.9,
+        "max_ms": 226.5,
+        "mean_ms": 223.6,
+        "samples_ms": [
+          223.5,
+          226.5,
+          222.4,
+          222.7,
+          222.7
+        ]
+      },
+      "overhead_p50_ms": 1268.8,
+      "multiplier_p50_x": 6.7,
+      "mixnet_sample_result": "0xd2703269946a26797",
+      "clearnet_sample_result": "0xd34504e2e71d342a8"
+    },
+    {
+      "id": "bsc_mainnet_bep20_eth_call",
+      "label": "BSC Mainnet — eth_call BEP-20 USDT totalSupply()",
+      "network": "BSC Mainnet",
+      "chain_id": 56,
+      "rpc_url": "https://bsc-dataseed.bnbchain.org",
+      "method": "eth_call",
+      "mixnet": {
+        "count": 5,
+        "min_ms": 1335.4,
+        "p50_ms": 1664.6,
+        "p95_ms": 2079.5,
+        "max_ms": 2137.6,
+        "mean_ms": 1694.6,
+        "samples_ms": [
+          1488.4,
+          1335.4,
+          2137.6,
+          1846.8,
+          1664.6
+        ]
+      },
+      "clearnet": {
+        "count": 5,
+        "min_ms": 220.2,
+        "p50_ms": 223.9,
+        "p95_ms": 232,
+        "max_ms": 232.6,
+        "mean_ms": 226,
+        "samples_ms": [
+          223.9,
+          232.6,
+          223.9,
+          220.2,
+          229.5
+        ]
+      },
+      "overhead_p50_ms": 1440.7,
+      "multiplier_p50_x": 7.43,
+      "mixnet_sample_result": "0x00000000000000000000000000000000000000001dada59ca2cf465df78dd7d8",
+      "clearnet_sample_result": "0x00000000000000000000000000000000000000001dada59ca2cf465df78dd7d8"
+    },
+    {
+      "id": "bsc_testnet_eth_blockNumber",
+      "label": "BSC Testnet (Chain 97) — eth_blockNumber",
+      "network": "BSC Testnet",
+      "chain_id": 97,
+      "rpc_url": "https://bsc-testnet-dataseed.bnbchain.org",
+      "method": "eth_blockNumber",
+      "mixnet": {
+        "count": 5,
+        "min_ms": 1218.6,
+        "p50_ms": 1475.4,
+        "p95_ms": 2851,
+        "max_ms": 3116.6,
+        "mean_ms": 1769.9,
+        "samples_ms": [
+          3116.6,
+          1475.4,
+          1250.1,
+          1788.7,
+          1218.6
+        ]
+      },
+      "clearnet": {
+        "count": 5,
+        "min_ms": 223.6,
+        "p50_ms": 236.6,
+        "p95_ms": 315.7,
+        "max_ms": 335.4,
+        "mean_ms": 251.9,
+        "samples_ms": [
+          335.4,
+          227.5,
+          236.6,
+          223.6,
+          236.6
+        ]
+      },
+      "overhead_p50_ms": 1238.8,
+      "multiplier_p50_x": 6.24,
+      "mixnet_sample_result": "0x8f927d7",
+      "clearnet_sample_result": "0x8f92825"
+    },
+    {
+      "id": "opbnb_mainnet_eth_chainId",
+      "label": "opBNB Mainnet (Chain 204) — eth_chainId",
+      "network": "opBNB Mainnet",
+      "chain_id": 204,
+      "rpc_url": "https://opbnb-mainnet-rpc.bnbchain.org",
+      "method": "eth_chainId",
+      "mixnet": {
+        "count": 5,
+        "min_ms": 1182.7,
+        "p50_ms": 1369.9,
+        "p95_ms": 1637.1,
+        "max_ms": 1697.4,
+        "mean_ms": 1370.1,
+        "samples_ms": [
+          1396.2,
+          1182.7,
+          1204.2,
+          1369.9,
+          1697.4
+        ]
+      },
+      "clearnet": {
+        "count": 5,
+        "min_ms": 227.6,
+        "p50_ms": 237.6,
+        "p95_ms": 577.7,
+        "max_ms": 661.8,
+        "mean_ms": 320,
+        "samples_ms": [
+          241.3,
+          237.6,
+          661.8,
+          227.6,
+          231.6
+        ]
+      },
+      "overhead_p50_ms": 1132.3,
+      "multiplier_p50_x": 5.77,
+      "mixnet_sample_result": "0xcc",
+      "clearnet_sample_result": "0xcc"
+    }
+  ]
+}
